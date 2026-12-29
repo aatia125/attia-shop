@@ -287,13 +287,13 @@ function shrinkImage(file, done){
   reader.onload = (ev)=>{
     const img = new Image();
     img.onload = ()=>{
-      const k = Math.min(1, 900/Math.max(img.width, img.height));
+      const k = Math.min(1, 1600/Math.max(img.width, img.height));
       const c = document.createElement('canvas');
       c.width = Math.round(img.width*k); c.height = Math.round(img.height*k);
       const x = c.getContext('2d');
       x.fillStyle = '#fff'; x.fillRect(0,0,c.width,c.height);
       x.drawImage(img,0,0,c.width,c.height);
-      done(c.toDataURL('image/jpeg', 0.7));
+      done(c.toDataURL('image/jpeg', 0.8));
     };
     img.onerror = ()=> alert('تعذر قراءة الصورة');
     img.src = ev.target.result;
@@ -1284,7 +1284,7 @@ function renderProductForm(){
       </div>
       <div class="field" style="margin-bottom:16px;">
         <label>📷 صورة الصنف (اختياري)</label>
-        <input type="file" accept="image/*" onchange="productImagePicked(event)">
+        <input type="file" accept="image/*" onchange="productImagePicked(event)"><label class="btn btn-primary btn-sm" style="margin-top:6px;">📷 تصوير بالكاميرا<input type="file" accept="image/*" capture="environment" onchange="productImagePicked(event)" style="display:none;"></label>
         ${f.image ? `<div style="margin-top:8px; display:flex; align-items:center; gap:10px;">
           <img src="${f.image}" style="width:70px; height:70px; object-fit:cover; border-radius:8px; border:1px solid var(--line);">
           <button type="button" class="btn btn-ghost btn-sm" onclick="removeProductImage()">🗑️ إزالة الصورة</button>
@@ -2619,7 +2619,7 @@ function renderRentalForm(){
       <div class="field" style="margin-bottom:14px;"><label>تأمين نقدي (اختياري)</label><input type="number" step="any" id="rf-deposit" value="${esc(f.deposit)}" placeholder="0.00"></div>
       <div class="field" style="margin-bottom:14px;">
         <label>📷 صورة بطاقة المستأجر (اختياري لكن يُنصح به)</label>
-        <input type="file" accept="image/*" onchange="rentalIdImagePicked(event)">
+        <input type="file" accept="image/*" onchange="rentalIdImagePicked(event)"><label class="btn btn-primary btn-sm" style="margin-top:6px;">📷 تصوير بالكاميرا<input type="file" accept="image/*" capture="environment" onchange="rentalIdImagePicked(event)" style="display:none;"></label>
         ${f.idImage ? `<img src="${f.idImage}" style="margin-top:8px; max-width:180px; border-radius:8px; border:1px solid var(--line);">` : ""}
       </div>
       <div class="field" style="margin-bottom:16px;"><label>ملاحظات</label><textarea rows="2" id="rf-notes" placeholder="أي تفاصيل إضافية...">${esc(f.notes)}</textarea></div>
@@ -3054,7 +3054,7 @@ function renderSupplierInvoiceForm(){
         <div class="field" style="margin-bottom:12px;"><label>ملاحظات</label><textarea rows="2" oninput="supInvFieldAt(${idx},'notes',this.value)" placeholder="أي تفاصيل إضافية...">${esc(en.notes)}</textarea></div>
         <div class="field">
           <label>صورة الكشف / الفاتورة (اختياري)</label>
-          <input type="file" accept="image/*" onchange="supInvImagePickedAt(${idx},event)">
+          <input type="file" accept="image/*" onchange="supInvImagePickedAt(${idx},event)"><label class="btn btn-primary btn-sm" style="margin-top:6px;">📷 تصوير بالكاميرا<input type="file" accept="image/*" capture="environment" onchange="supInvImagePickedAt(${idx},event)" style="display:none;"></label>
           ${en.image ? `<img src="${en.image}" style="margin-top:8px; max-width:140px; border-radius:8px; border:1px solid var(--line);">` : ""}
         </div>
       </div>
