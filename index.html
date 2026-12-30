@@ -4919,6 +4919,7 @@ function deleteExpense(id){
    6.8 CALCULATOR (الحاسبة)
 ============================================================ */
 function calcState(){
+  if(!window.__calc){ try{ window.__calc = JSON.parse(localStorage.getItem("attia_calc")); }catch(e){} }
   if(!window.__calc) window.__calc = { tokens:[], cur:"0", resetNext:false, lastExpr:"", memory:0, history:[] };
   return window.__calc;
 }
@@ -5022,7 +5023,6 @@ function submitQuickSale(){
 }
 
 function openCalculator(){
-  window.__calc = { tokens:[], cur:"0", resetNext:false, lastExpr:"", memory:0, history:[] };
   openQuickModal('🧮 الحاسبة', renderCalculator(), {width:380});
   if(!window.__calcKeyListenerAttached){
     document.addEventListener('keydown', calcKeyHandler);
@@ -5101,7 +5101,7 @@ function renderCalculator(){
     ${historyHtml}
   `;
 }
-function calcRefresh(){ document.querySelector('.quick-modal-body').innerHTML = renderCalculator(); }
+function calcRefresh(){ try{ localStorage.setItem('attia_calc', JSON.stringify(window.__calc)); }catch(e){} document.querySelector('.quick-modal-body').innerHTML = renderCalculator(); }
 function calcDigit(d){
   const c = calcState();
   if(c.resetNext){ c.tokens=[]; c.lastExpr=""; c.cur=d; c.resetNext=false; }
@@ -5160,7 +5160,8 @@ function calcUseHistory(result){ const c=calcState(); c.tokens=[]; c.lastExpr=""
 
 /* --- change calculator: "المطلوب" vs "المدفوع من العميل" → الباقي --- */
 function openChangeCalculator(){
-  window.__changeCalc = { required:"", paid:"" };
+  if(!window.__changeCalc){ try{ window.__changeCalc = JSON.parse(localStorage.getItem("attia_change")); }catch(e){} }
+  window.__changeCalc = window.__changeCalc || { required:"", paid:"" };
   openQuickModal('💵 حاسبة الفكة', renderChangeCalculator(), {width:340});
 }
 function renderChangeCalculator(){
@@ -5188,13 +5189,14 @@ function changeCalcResultHtml(){
     </div>`;
 }
 function changeCalcField(key, val){
-  window.__changeCalc[key] = val;
+  window.__changeCalc[key] = val; try{ localStorage.setItem('attia_change', JSON.stringify(window.__changeCalc)); }catch(e){}
   const box = document.getElementById('cc-result');
   if(box) box.innerHTML = changeCalcResultHtml();
 }
 function changeCalcClear(){
   window.__changeCalc = { required:"", paid:"" };
   document.querySelector('.quick-modal-body').innerHTML = renderChangeCalculator();
+  try{ localStorage.removeItem('attia_change'); }catch(e){}
 }
 
 /* ============================================================
@@ -5790,6 +5792,45 @@ function rentTick(){
 }
 setInterval(rentTick, 60000);
 document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) rentTick(); });
+(function(){
+  const box = document.getElementById('quick-actions'), fab = document.getElementById('quick-fab');
+  if(!box || !fab) return;
+  const SIZE = 52, KEY = 'attia_fab_pos';
+  let pos = null, start = null, moved = false;
+  try{ pos = JSON.parse(localStorage.getItem(KEY)); }catch(e){}
+  fab.style.touchAction = 'none';
+  function place(){
+    if(!pos) return;
+    const x = Math.min(Math.max(pos.x*innerWidth, 4), innerWidth-SIZE-4);
+    const y = Math.min(Math.max(pos.y*innerHeight, 4), innerHeight-SIZE-4);
+    const low = y > innerHeight/2; // open the menu upwards in the lower half
+    box.style.transform = 'none'; box.style.left = x+'px';
+    box.style.flexDirection = low ? 'column-reverse' : 'column';
+    document.getElementById('quick-menu').style.flexDirection = low ? 'column-reverse' : 'column';
+    box.style.top = low ? 'auto' : y+'px';
+    box.style.bottom = low ? (innerHeight-y-SIZE)+'px' : 'auto';
+  }
+  fab.addEventListener('pointerdown', e=>{
+    const r = fab.getBoundingClientRect();
+    start = {px:e.clientX, py:e.clientY, x:r.left, y:r.top}; moved = false;
+    fab.setPointerCapture(e.pointerId);
+  });
+  fab.addEventListener('pointermove', e=>{
+    if(!start) return;
+    const dx = e.clientX-start.px, dy = e.clientY-start.py;
+    if(!moved && Math.hypot(dx,dy)<8) return;
+    moved = true; closeQuickMenu();
+    pos = {x:(start.x+dx)/innerWidth, y:(start.y+dy)/innerHeight}; place();
+  });
+  const end = ()=>{ if(start && moved){ try{ localStorage.setItem(KEY, JSON.stringify(pos)); }catch(e){} } start = null; };
+  fab.addEventListener('pointerup', end);
+  fab.addEventListener('pointercancel', end);
+  fab.addEventListener('click', e=>{ if(moved){ e.stopImmediatePropagation(); e.preventDefault(); moved=false; } }, true);
+  fab.removeAttribute('onclick');
+  fab.addEventListener('click', ()=> toggleQuickMenu());
+  addEventListener('resize', place);
+  place();
+})();
 const DRAFT_GLOBALS = ['__custForm','__productForm','__productFormId','__productFormType','__rentForm','__rentalForm','__returnForm','__supInvForm','__quickSale'];
 let draftReady = false, draftTimer = null;
 function snapshotNode(el){
