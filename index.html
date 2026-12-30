@@ -2358,7 +2358,7 @@ function startEditInvoice(id){
   v.mode='edit'; v.editId=id;
   v.draft = {
     employee: iv.employee||"", customerId: iv.customerId||"", customerName: iv.customerName||"",
-    items: JSON.parse(JSON.stringify(iv.items||[])), paid: iv.paid, notes: iv.notes||"", date: iv.date||todayStr(),
+    rentals: JSON.parse(JSON.stringify(iv.rentals||[])), items: JSON.parse(JSON.stringify(iv.items||[])), paid: iv.paid, notes: iv.notes||"", date: iv.date||todayStr(),
     pSearch:"", selectedProductId:null, pQty:1, pPrice:""
   };
   renderApp();
@@ -2398,7 +2398,7 @@ function renderCreateInvoiceForm(){
         <td style="text-align:center;"><button onclick="removeInvoiceItem(${idx})" style="background:none;border:none;color:var(--danger);cursor:pointer;">🗑️</button></td>
       </tr>`).join("");
 
-  const invoiceTotal = d.items.reduce((s,i)=>s+i.total,0);
+  const invoiceTotal = d.items.reduce((s,i)=>s+i.total,0) + rentSum(d.rentals);
   const paidVal = Number(d.paid)||0;
   const remainingVal = Math.max(0, invoiceTotal - paidVal);
   const isEdit = v.mode==='edit';
@@ -2422,6 +2422,7 @@ function renderCreateInvoiceForm(){
             <button class="btn btn-primary" onclick="addInvoiceItem()">➕ إضافة</button>
           </div>
         </div>
+        ${rentCardHtml(d)}
         <div class="table-wrap"><div class="table-scroll">
           <table>
             <thead><tr><th>الصنف</th><th>السعر</th><th>الكمية</th><th>الإجمالي</th><th style="text-align:center;">حذف</th></tr></thead>
@@ -2505,19 +2506,21 @@ function removeInvoiceItem(idx){ invoicesState().draft.items.splice(idx,1); rend
 
 function finishInvoice(){
   const v = invoicesState(); const d = v.draft;
-  if(d.items.length===0){ alert('الفاتورة فارغة! أضف صنفاً واحداً على الأقل.'); return; }
+  if(d.items.length===0 && !(d.rentals||[]).length){ alert('الفاتورة فارغة! أضف صنفاً واحداً على الأقل.'); return; }
+  if(rentNeedsCustomer(d)) return;
   if(!d.employee.trim()){ alert('يرجى إدخال اسم البائع/الموظف'); return; }
   state.lastEmployee = d.employee; persist('lastEmployee');
 
   const selectedCust = state.customers.find(c=>c.id===d.customerId);
   const customerName = selectedCust ? selectedCust.name : ((d.customerName||"").trim() || "عميل نقدي");
-  const invoiceTotal = d.items.reduce((s,i)=>s+i.total,0);
+  const rentAmount = rentSum(d.rentals);
+  const invoiceTotal = d.items.reduce((s,i)=>s+i.total,0) + rentAmount;
   const paidVal = Number(d.paid)||0;
   const remainingVal = Math.max(0, invoiceTotal - paidVal);
 
   const newInvoice = {
     id: uid(), date: d.date||todayStr(), employee: d.employee, customerId: d.customerId||null,
-    customerName, items: d.items, total: invoiceTotal, paid: paidVal, remaining: remainingVal, notes: d.notes
+    customerName, items: d.items, total: invoiceTotal, rentals: d.rentals||[], rentAmount, paid: paidVal, remaining: remainingVal, notes: d.notes
   };
 
   state.products = state.products.map(p=>{
@@ -2545,7 +2548,8 @@ function finishInvoiceEdit(){
   const v = invoicesState(); const d = v.draft; const id = v.editId;
   const original = state.invoices.find(x=>x.id===id);
   if(!original){ alert('تعذر العثور على الفاتورة الأصلية'); return; }
-  if(d.items.length===0){ alert('الفاتورة فارغة! أضف صنفاً واحداً على الأقل.'); return; }
+  if(d.items.length===0 && !(d.rentals||[]).length && !(typeof original!=="undefined" && original.rentals)){ alert('الفاتورة فارغة! أضف صنفاً واحداً على الأقل.'); return; }
+  if(rentNeedsCustomer(d)) return;
   if(!d.employee.trim()){ alert('يرجى إدخال اسم البائع/الموظف'); return; }
   state.lastEmployee = d.employee; persist('lastEmployee');
 
@@ -2561,13 +2565,14 @@ function finishInvoiceEdit(){
 
   const selectedCust = state.customers.find(c=>c.id===d.customerId);
   const customerName = selectedCust ? selectedCust.name : ((d.customerName||"").trim() || "عميل نقدي");
-  const invoiceTotal = d.items.reduce((s,i)=>s+i.total,0);
+  const rentAmount = rentSum(d.rentals);
+  const invoiceTotal = d.items.reduce((s,i)=>s+i.total,0) + rentAmount;
   const paidVal = Number(d.paid)||0;
   const remainingVal = Math.max(0, invoiceTotal - paidVal);
 
   const updatedInvoice = {
     ...original, employee: d.employee, customerId: d.customerId||null, customerName, date: d.date||original.date,
-    items: d.items, total: invoiceTotal, paid: paidVal, remaining: remainingVal, notes: d.notes,
+    items: d.items, total: invoiceTotal, rentals: d.rentals||[], rentAmount, paid: paidVal, remaining: remainingVal, notes: d.notes,
     editedAt: new Date().toISOString()
   };
 
@@ -2626,6 +2631,7 @@ function buildInvoiceWhatsAppText(iv){
     `📋 رقم الفاتورة: #${iv.id.slice(0,8)}`,`📅 التاريخ: ${iv.date}`,
     `👤 العميل: ${iv.customerName}`,`👷 البائع: ${iv.employee}`,`─────────────────`,
     ...iv.items.map(it=>`• ${it.name}  ${it.qty} ${it.unit} × ${fmt(it.sellPrice)} = ${fmt(it.total)} ج.م`),
+    ...(iv.rentals||[]).map(r=>`🔧 إيجار ${r.name}: ${fmt(r.rate)} × ${rentDays(r)} يوم = ${fmt(r.rate*rentDays(r))} ج.م${r.to?"":" (مستمر)"}`),
     `─────────────────`,`💰 الإجمالي: ${fmt(iv.total)} ج.م`,`✅ المدفوع: ${fmt(iv.paid)} ج.م`,
     ...(iv.remaining>0 ? [`⚠️ المتبقي: ${fmt(iv.remaining)} ج.م`] : []),
     ...(iv.notes ? [`📝 ملاحظات: ${iv.notes}`] : []),
@@ -2744,6 +2750,7 @@ function buildInvoiceExportHtml(iv){
         <thead><tr style="background:#F4F7FB;"><th style="padding:8px;">الصنف</th><th style="padding:8px;">الكمية</th><th style="padding:8px;">السعر</th><th style="padding:8px;">الإجمالي</th></tr></thead>
         <tbody>${itemRows}</tbody>
       </table>
+      ${rentPrintHtml(iv,false)}
       <div style="border-top:2px solid #1B3A6B; padding-top:12px; margin-top:8px; font-size:14px;">
         <div style="display:flex; justify-content:space-between; font-weight:800;"><span>إجمالي الفاتورة:</span><span>${fmt(iv.total)} ج.م</span></div>
         <div style="display:flex; justify-content:space-between; color:#16A34A;"><span>المدفوع:</span><span>${fmt(iv.paid)} ج.م</span></div>
@@ -2801,6 +2808,7 @@ function renderInvoicePrint(iv, onBackFn){
         <thead><tr style="background:var(--bg);"><th style="padding:8px;">الصنف</th><th style="padding:8px;">الكمية</th><th style="padding:8px;">السعر</th><th style="padding:8px;">الإجمالي</th></tr></thead>
         <tbody>${itemRows}</tbody>
       </table>
+      ${rentPrintHtml(iv,true)}
       <div style="border-top:2px solid var(--navy); padding-top:12px; display:flex; flex-direction:column; gap:6px; font-size:14px; margin-top:8px;">
         <div style="display:flex; justify-content:space-between; font-weight:800;"><span>إجمالي الفاتورة:</span><span>${fmt(iv.total)} ج.م</span></div>
         <div style="display:flex; justify-content:space-between; color:var(--ok);"><span>المدفوع:</span><span>${fmt(iv.paid)} ج.م</span></div>
@@ -5214,6 +5222,7 @@ function renderReports(){
     const buyP = Number(d.buyPrice ?? (prod && prod.buyPrice))||0;
     estimatedProfit += (((Number(d.price)||0) - buyP) * (Number(d.qty)||0));
   });
+  filteredInvoices.forEach(iv=> estimatedProfit += Number(iv.rentAmount)||0);
   const filteredExpenses = state.expenses.filter(ex=> ex.date>=v.from && ex.date<=v.to);
   const expensesTotal = filteredExpenses.reduce((s,ex)=>s+(Number(ex.amount)||0),0);
   const netProfit = estimatedProfit - expensesTotal;
@@ -5717,6 +5726,70 @@ function triggerInstallPrompt(){
   promptEvent.userChoice.finally(()=>{ window.__deferredInstallPrompt = null; closeModal(); });
 }
 
+function rentDays(r){ return Math.max(1, Math.round((Date.parse(r.to||todayStr()) - Date.parse(r.from))/86400000)+1); }
+function rentSum(list){ return (list||[]).reduce((s,r)=>s+r.rate*rentDays(r),0); }
+function syncInvoiceRents(){
+  let changed = false, custChanged = false;
+  state.invoices.forEach(iv=>{
+    if(!iv.rentals && !iv.rentAmount) return;
+    const amt = rentSum(iv.rentals), delta = amt - (Number(iv.rentAmount)||0);
+    if(!delta) return;
+    const before = Number(iv.remaining)||0;
+    iv.total = (Number(iv.total)||0) + delta; iv.rentAmount = amt;
+    iv.remaining = Math.max(0, iv.total - (Number(iv.paid)||0));
+    const c = state.customers.find(x=>x.id===iv.customerId);
+    if(c){ c.debt = Math.max(0, (Number(c.debt)||0) + iv.remaining - before); custChanged = true; }
+    changed = true;
+  });
+  if(changed) persist('invoices');
+  if(custChanged) persist('customers');
+  return changed;
+}
+function returnRent(invId, rentId){
+  const iv = state.invoices.find(x=>x.id===invId);
+  const r = iv && (iv.rentals||[]).find(x=>x.id===rentId);
+  if(!r || r.to || !confirm('تأكيد رجوع "'+r.name+'" النهارده؟ العداد هيقف.')) return;
+  r.to = todayStr(); persist('invoices'); syncInvoiceRents(); renderApp(); toast('تم تسجيل رجوع العدة');
+}
+function addDraftRent(){
+  const d = invoicesState().draft;
+  const name = document.getElementById('rn-name').value.trim();
+  const rate = Number(document.getElementById('rn-rate').value)||0;
+  const from = document.getElementById('rn-from').value || todayStr();
+  if(!name || rate<=0){ alert('اكتب اسم العدة وسعر إيجار اليوم'); return; }
+  if(from>todayStr()){ alert('تاريخ الخروج لا يمكن أن يكون بعد النهارده'); return; }
+  (d.rentals = d.rentals||[]).push({id:uid(), name, rate, from, to:''});
+  ['rn-name','rn-rate'].forEach(i=>document.getElementById(i).value='');
+  renderApp();
+}
+function removeDraftRent(i){ invoicesState().draft.rentals.splice(i,1); renderApp(); }
+function rentNeedsCustomer(d){
+  if((d.rentals||[]).length && !state.customers.some(c=>c.id===d.customerId)){ alert('الإيجار لازم يتسجل على عميل مسجل، علشان الدين يتحسب عليه. اختار العميل من القائمة.'); return true; }
+  return false;
+}
+function rentCardHtml(d){
+  const names = [...new Set(state.products.filter(p=>p.category==='عِدَد').map(p=>p.name))];
+  const rows = (d.rentals||[]).map((r,i)=>`<div style="display:flex; justify-content:space-between; gap:8px; padding:6px 0; border-bottom:1px solid var(--line);"><span><b>${esc(r.name)}</b> — ${fmt(r.rate)} ج.م/يوم × ${rentDays(r)} يوم (من ${esc(r.from)}${r.to?' إلى '+esc(r.to):''}) = <b>${fmt(r.rate*rentDays(r))}</b></span><button onclick="removeDraftRent(${i})" style="background:none;border:none;cursor:pointer;">🗑️</button></div>`).join('');
+  return `<div class="card pad"><div style="font-size:14px; font-weight:800; color:var(--navy); margin-bottom:10px;">🔧 إيجار عدة</div>
+    <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end;">
+      <input type="text" id="rn-name" list="rn-list" placeholder="اسم العدة" style="flex:1 1 180px;"><datalist id="rn-list">${names.map(n=>`<option value="${esc(n)}">`).join('')}</datalist>
+      <input type="number" id="rn-rate" placeholder="إيجار اليوم" style="width:110px;">
+      <input type="date" id="rn-from" value="${todayStr()}" max="${todayStr()}" style="width:150px;">
+      <button class="btn btn-primary" onclick="addDraftRent()">➕ إيجار</button>
+    </div>${rows}</div>`;
+}
+function rentPrintHtml(iv, buttons){
+  if(!(iv.rentals||[]).length) return '';
+  return `<div style="margin-top:12px; font-size:13px;"><b>إيجار العدد</b>${iv.rentals.map(r=>`<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:6px 0; border-bottom:1px solid #E1E8F0;"><span>${esc(r.name)}: ${fmt(r.rate)} × ${rentDays(r)} يوم — من ${esc(r.from)} ${r.to?'إلى '+esc(r.to):'(لسه بره، العداد مستمر)'}</span><span style="white-space:nowrap;"><b>${fmt(r.rate*rentDays(r))} ج.م</b>${buttons&&!r.to?` <button class="btn btn-dark btn-sm no-print" onclick="returnRent('${iv.id}','${r.id}')">↩️ رجعت</button>`:''}</span></div>`).join('')}</div>`;
+}
+let rentSeenDay = todayStr();
+function rentTick(){
+  if(!draftReady) return;
+  const newDay = rentSeenDay!==todayStr(); rentSeenDay = todayStr();
+  if((syncInvoiceRents() || newDay) && !document.getElementById('modal-overlay')) renderApp();
+}
+setInterval(rentTick, 60000);
+document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) rentTick(); });
 const DRAFT_GLOBALS = ['__custForm','__productForm','__productFormId','__productFormType','__rentForm','__rentalForm','__returnForm','__supInvForm','__quickSale'];
 let draftReady = false, draftTimer = null;
 function snapshotNode(el){
@@ -5768,6 +5841,7 @@ async function restoreDraft(){
 document.addEventListener('visibilitychange', ()=>{ if(document.hidden) saveDraft(); });
 window.addEventListener('pagehide', saveDraft);
 loadFromDB().then(async ()=>{
+  syncInvoiceRents();
   let restored = false;
   try{ restored = await restoreDraft(); }catch(e){ console.warn(e); state.tab='dashboard'; state.view={}; }
   if(!restored) renderApp();
