@@ -2027,8 +2027,41 @@ function preserveFocus(renderFn){
 }
 
 // Re-render only the content area (keeps focus in search input while typing)
+// Update the page in place so the field being typed in is never destroyed
+function morphNode(a, b){
+  if(a.nodeType!==1){ if(a.nodeValue!==b.nodeValue) a.nodeValue=b.nodeValue; return; }
+  const typing = a===document.activeElement;
+  Array.from(a.attributes).forEach(x=>{ if(!b.hasAttribute(x.name)) a.removeAttribute(x.name); });
+  Array.from(b.attributes).forEach(x=>{ if(!(typing && x.name==='value') && a.getAttribute(x.name)!==x.value) a.setAttribute(x.name, x.value); });
+  if(a.tagName!=='TEXTAREA') morphChildren(a, b);
+  if(a.tagName==='INPUT' && a.type!=='file' && (!typing || a.getAttribute('oninput')?.startsWith('invoicePaidInput'))){
+    const v = b.value; if(a.value!==v) a.value = v;
+    a.checked = b.checked;
+  }
+  if(a.tagName==='SELECT' && !typing) a.selectedIndex = b.selectedIndex;
+  if(a.tagName==='TEXTAREA' && !typing) a.value = b.value;
+}
+function morphChildren(a, b){
+  const next = Array.from(b.childNodes);
+  next.forEach((n,i)=>{
+    const o = a.childNodes[i];
+    if(!o){ a.appendChild(n); return; }
+    const same = o.nodeName===n.nodeName && (o.nodeType!==1 || (o.id===n.id && o.getAttribute('oninput')===n.getAttribute('oninput')));
+    if(same) morphNode(o, n);
+    else if(o.contains(document.activeElement)) a.insertBefore(n, o);
+    else a.replaceChild(n, o);
+  });
+  while(a.childNodes.length > next.length) a.removeChild(a.lastChild);
+}
+function morphHtml(el, html){ const t = document.createElement(el.tagName); t.innerHTML = html; morphChildren(el, t); }
+let typeRenderTimer = null;
 function rerenderContentOnly(){
-  preserveFocus(()=>{ document.getElementById('content').innerHTML = renderTab(); });
+  clearTimeout(typeRenderTimer);
+  const draw = ()=> morphHtml(document.getElementById('content'), renderTab());
+  const a = document.activeElement, e = window.event;
+  // while typing, wait for a short pause before redrawing the lists
+  if(e && e.type==='input' && a && a.tagName==='INPUT') typeRenderTimer = setTimeout(draw, 200);
+  else draw();
 }
 
 function openProductModal(type, id){
@@ -3000,7 +3033,7 @@ function refreshCustomerModal(){
   if(nameVal!==undefined) merged.name = nameVal;
   if(phoneVal!==undefined) merged.phone = phoneVal;
   if(addrVal!==undefined) merged.address = addrVal;
-  preserveFocus(()=>{ document.querySelector('.modal-body').innerHTML = renderCustomerFormBody(merged); });
+  morphHtml(document.querySelector('.modal-body'), renderCustomerFormBody(merged));
 }
 function toggleCustFormItems(){ const f=window.__custForm; f.showItems=!f.showItems; f.items=[]; refreshCustomerModal(); }
 function custFormProductSearch(val){ const f=window.__custForm; f.pSearch=val; f.selectedProductId=null; refreshCustomerModal(); }
@@ -4988,7 +5021,7 @@ function startVoiceSearch(){
   rec.onend = ()=>{ if(btn){ btn.textContent='🎙️'; btn.style.background='var(--bg)'; } };
   rec.start();
 }
-function quickSaleSearch(val){ window.__quickSale.pSearch=val; window.__quickSale.selectedProductId=null; document.querySelector('.quick-modal-body').innerHTML = renderQuickSaleForm(); }
+function quickSaleSearch(val){ window.__quickSale.pSearch=val; window.__quickSale.selectedProductId=null; morphHtml(document.querySelector('.quick-modal-body'), renderQuickSaleForm()); }
 function quickSalePick(id){
   const p = state.products.find(x=>x.id===id); if(!p) return;
   window.__quickSale.selectedProductId=id; window.__quickSale.pSearch=p.name; window.__quickSale.pPrice=String(p.sellPrice);
